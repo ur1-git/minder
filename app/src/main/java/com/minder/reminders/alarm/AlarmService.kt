@@ -16,6 +16,16 @@ class AlarmService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var fallback: ToneGenerator? = null
+    private var progressive = false
+    private var soundStarted = 0L
+    private var fallbackVolume = -1
+
+    private fun volume(): Float {
+        if (!progressive) return 1f
+        val progress = ((SystemClock.elapsedRealtime() - soundStarted) / 30_000f).coerceIn(0f, 1f)
+        return 0.1f + 0.9f * progress
+    }
+
     private var vibrator: Vibrator? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var focus: AudioFocusRequest? = null
@@ -26,6 +36,12 @@ class AlarmService : Service() {
     }
     private val fallbackTick = object : Runnable {
         override fun run() {
+            val percent = (volume() * 100).toInt()
+            if (percent != fallbackVolume) {
+                fallback?.release()
+                fallback = ToneGenerator(AudioManager.STREAM_ALARM, percent)
+                fallbackVolume = percent
+            }
             fallback?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 800)
             if (fallback != null) handler.postDelayed(this, 1500)
         }
@@ -89,6 +105,7 @@ class AlarmService : Service() {
                 .apply { acquire(AlarmPolicy.RING_DURATION + 60_000) }
         }
         if (player == null && fallback == null) startSound()
+        else if (progressive) volume().let { player?.setVolume(it, it) }
     }
 
     private fun notification(alarm: Alarm): Notification {
@@ -115,6 +132,8 @@ class AlarmService : Service() {
     }
 
     private fun startSound() {
+        progressive = AlarmSettings(this).progressiveAlarms
+        soundStarted = SystemClock.elapsedRealtime()
         val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
         val audio = getSystemService(AudioManager::class.java)
@@ -131,13 +150,13 @@ class AlarmService : Service() {
                 media.setDataSource(this, sound)
                 media.isLooping = true
                 media.prepare()
+                volume().let { media.setVolume(it, it) }
                 media.start()
                 Log.i("AlarmDelivery", "Alarm audio playing=${media.isPlaying}")
             }
         } catch (error: Exception) {
             Log.e("AlarmDelivery", "Alarm ringtone failed; using fallback", error)
             player?.release(); player = null
-            fallback = ToneGenerator(AudioManager.STREAM_ALARM, 100)
             fallbackTick.run()
         }
         @Suppress("DEPRECATION")

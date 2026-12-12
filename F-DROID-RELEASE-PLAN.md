@@ -15,7 +15,7 @@
 - [ ] Document the release build requirements and run `./gradlew :app:assembleRelease` from a clean checkout using the configured Java 25 and Android SDK 37.
 - [ ] Test the release on a physical phone, including locked-screen ringing, notification actions, and reboot recovery.
 - [ ] Add listing metadata under `fastlane/metadata/android/en-US/` with short and full descriptions, an icon, phone screenshots, and `changelogs/1.txt`. Highlight the swipeable alarm cards and monthly and yearly schedules.
-- [ ] Confirm `versionName = "1.0"` and `versionCode = 1`, then tag and push the release as `v1.0`.
+- [ ] Confirm `versionName = "0.1.1"` and `versionCode = 2`, then tag and push the release as `v0.1.1`.
 
 ## Submit to F-Droid
 

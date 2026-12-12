@@ -25,6 +25,9 @@ import com.minder.reminders.alarm.AlarmState
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.time.LocalDateTime
 import kotlin.math.abs
 
@@ -62,10 +65,16 @@ internal fun AlarmCarousel(
     val entries = remember(ordered) {
         buildList<Pair<String, Alarm?>> {
             var previous: AlarmState? = null
+            var previousDay: LocalDate? = null
             ordered.forEach { alarm ->
                 if (previous != alarm.state) {
                     add("section-${alarm.state}" to null)
                     previous = alarm.state
+                }
+                val day = alarm.time.toLocalDate()
+                if (alarm.state == AlarmState.SCHEDULED && day != previousDay) {
+                    add("day-$day" to null)
+                    previousDay = day
                 }
                 add(alarm.id to alarm)
             }
@@ -167,7 +176,9 @@ internal fun AlarmCarousel(
                     val title = when (entry.first) {
                         "section-MISSED" -> "Missed"
                         "section-RINGING" -> "Ringing"
-                        else -> "Upcoming"
+                        "section-SCHEDULED" -> "Incoming"
+                        else -> LocalDate.parse(entry.first.removePrefix("day-"))
+                            .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
                     }
                     Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 28.dp).testTag(entry.first),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

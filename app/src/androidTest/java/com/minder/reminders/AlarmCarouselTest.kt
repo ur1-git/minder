@@ -166,7 +166,7 @@ class AlarmCarouselTest {
     @Test fun sectionHeadingsAreNotSnapTargetsAndCardHeightStaysFixed() {
         show(count = 3, missed = 1)
         compose.onAllNodesWithText("Missed").assertCountEquals(1)
-        compose.onAllNodesWithText("Upcoming").assertCountEquals(1)
+        compose.onAllNodesWithText("Incoming").assertCountEquals(1)
         val height = card("card-0").fetchSemanticsNode().boundsInRoot.height
         compose.onAllNodesWithText("×").assertCountEquals(0)
         swipeCard(true)

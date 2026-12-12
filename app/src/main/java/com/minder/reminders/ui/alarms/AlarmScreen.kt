@@ -175,6 +175,7 @@ private fun AlarmSettingsDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { AlarmSettings(context) }
     var minutes by remember { mutableIntStateOf(settings.snoozeMinutes) }
+    var progressive by remember { mutableStateOf(settings.progressiveAlarms) }
     var vibrate by remember { mutableStateOf(settings.vibrate) }
     AlertDialog(onDismissRequest = onClose,
         title = { Text("Settings") },
@@ -190,6 +191,10 @@ private fun AlarmSettingsDialog(onClose: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Vibrate with alarms", modifier = Modifier.weight(1f))
                     Switch(checked = vibrate, onCheckedChange = { vibrate = it; settings.vibrate = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Progressive alarms", modifier = Modifier.weight(1f))
+                    Switch(checked = progressive, onCheckedChange = { progressive = it; settings.progressiveAlarms = it })
                 }
                 TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

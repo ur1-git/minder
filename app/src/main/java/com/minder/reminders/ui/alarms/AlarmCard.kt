@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -82,9 +83,10 @@ internal fun AlarmCard(
             }
         }) {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.errorContainer).padding(24.dp),
+        val settingsSwipe = drag >= 0
+        Box(Modifier.matchParentSize().background(if (settingsSwipe) Color(0xFFBCDDFB) else Color(0xFFB3261E)).padding(24.dp),
             contentAlignment = if (drag >= 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            Text(if (drag >= 0) "Settings" else "Delete", color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(if (drag >= 0) "Settings" else "Delete", color = if (settingsSwipe) Color(0xFF173650) else Color.White)
         }
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxSize().graphicsLayer { translationX = if (dragging) drag else settling.value }
