@@ -8,10 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.test.platform.app.InstrumentationRegistry
-import android.graphics.Bitmap
-import java.io.File
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
@@ -132,22 +128,21 @@ class AlarmCarouselTest {
         compose.runOnIdle { assertEquals(0, changes) }
     }
 
-    @Test fun smallSwipeChangesCardsInBothDirections() {
-        show()
-        swipeCard(true, 0.28f)
-        card("card-1").assertIsSelected()
-        // Leave a repeatable visual artifact for inspecting the three-card layout.
-        val preview = compose.onNodeWithTag("alarm-carousel").captureToImage().asAndroidBitmap()
-        File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "carousel-preview.png").outputStream().use {
-            preview.compress(Bitmap.CompressFormat.PNG, 100, it)
+    @Test fun fastFlickCoastsAcrossMultipleAlarms() {
+        show(count = 20)
+        compose.onNodeWithTag("alarm-carousel").performTouchInput {
+            val start = Offset(width - 8f, height * .75f)
+            swipe(start, start - Offset(0f, 160.dp.toPx()), 70)
         }
-        swipeCard(false, 0.28f)
-        card("card-0").assertIsSelected()
+        compose.waitForIdle()
+        compose.onNode(isSelected() and hasTestTag("alarm-card-card-0")).assertDoesNotExist()
+        compose.onNode(isSelected() and hasTestTag("alarm-card-card-1")).assertDoesNotExist()
+        compose.onNode(isSelected()).assertIsDisplayed()
     }
 
     @Test fun shortSwipeReturnsToNearestCard() {
         show()
-        swipeCard(true, 0.04f)
+        swipeCard(true, 0.28f)
         card("card-0").assertIsSelected()
     }
 

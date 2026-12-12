@@ -1,10 +1,13 @@
 package com.minder.reminders.ui.alarms
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
@@ -80,15 +83,12 @@ internal fun AlarmCarousel(
             }
         }
     }
-    val currentEntries by rememberUpdatedState(entries)
-    val pages by rememberUpdatedState(ordered)
     val ids = remember(ordered) { ordered.map { it.id } }
     val alarmPositions = remember(ids) { ids.withIndex().associate { it.value to it.index } }
     val list = rememberLazyListState()
     var focusedId by rememberSaveable { mutableStateOf(ordered.firstOrNull()?.id) }
     var navigating by remember { mutableStateOf(false) }
     var previousIds by remember { mutableStateOf(ids) }
-    val currentFocus by rememberUpdatedState(focusedId)
     val requestHandled by rememberUpdatedState(onRequestHandled)
     val haptics = rememberAlarmHaptics()
     val focus = LocalFocusManager.current
@@ -126,40 +126,22 @@ internal fun AlarmCarousel(
     }
 
     val density = LocalDensity.current
-    val threshold = with(density) { 24.dp.toPx() }
-    val flickVelocity = with(density) { 180.dp.toPx() }
-    val snap = remember(list, threshold, flickVelocity) {
+    val naturalFling = ScrollableDefaults.flingBehavior()
+    val snap = remember(list, naturalFling) {
         object : FlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-                if (pages.isEmpty()) return 0f
+                val remainingVelocity = with(naturalFling) { performFling(initialVelocity) }
                 val layout = list.layoutInfo
-                val nearest = layout.nearest() ?: return 0f
-                val anchor = layout.visibleItemsInfo.firstOrNull { it.key == currentFocus }
-                val displacement = anchor?.let { layout.center() - it.offset - it.size / 2f } ?: 0f
-                val direction = when {
-                    abs(displacement) >= threshold -> if (displacement > 0) 1 else -1
-                    abs(initialVelocity) >= flickVelocity -> if (initialVelocity > 0) 1 else -1
-                    else -> 0
+                val nearest = layout.nearest() ?: return remainingVelocity
+                val distance = nearest.offset + nearest.size / 2f - layout.center()
+                if (abs(distance) > 0.5f) {
+                    var previous = 0f
+                    animate(0f, distance, animationSpec = spring(stiffness = Spring.StiffnessLow)) { value, _ ->
+                        scrollBy(value - previous)
+                        previous = value
+                    }
                 }
-                val target = if (anchor != null && abs(pages.indexOfFirst { it.id == nearest.key } - pages.indexOfFirst { it.id == anchor.key }) <= 1) {
-                    (pages.indexOfFirst { it.id == anchor.key } + direction).coerceIn(0, pages.lastIndex)
-                } else pages.indexOfFirst { it.id == nearest.key }
-                val targetKey = pages[target].id
-                val targetInfo = layout.visibleItemsInfo.firstOrNull { it.key == targetKey }
-                val targetIndex = currentEntries.indexOfFirst { it.first == targetKey }
-                val headingHeight = with(density) { 28.dp.toPx() }
-                val between = if (targetIndex >= nearest.index) nearest.index until targetIndex else targetIndex until nearest.index
-                val travel = between.sumOf { index ->
-                    ((if (currentEntries[index].second == null) headingHeight else nearest.size.toFloat()) + layout.mainAxisItemSpacing).toDouble()
-                }.toFloat() * if (targetIndex >= nearest.index) 1 else -1
-                val distance = targetInfo?.let { it.offset + it.size / 2f - layout.center() }
-                    ?: (travel + nearest.offset + nearest.size / 2f - layout.center())
-                var previous = 0f
-                animate(0f, distance, animationSpec = tween(210, easing = FastOutSlowInEasing)) { value, _ ->
-                    scrollBy(value - previous)
-                    previous = value
-                }
-                return 0f
+                return remainingVelocity
             }
         }
     }
