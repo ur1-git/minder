@@ -3,6 +3,7 @@ package com.minder.reminders.ui.alarms
 import android.app.TimePickerDialog
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -43,7 +44,7 @@ import java.time.format.FormatStyle
 internal fun AlarmCard(
     alarm: Alarm, onTime: (LocalDateTime) -> Unit, onLabel: (String) -> Unit,
     onDelete: () -> Unit, onOpen: () -> Unit, focused: Boolean = true,
-    onSchedule: (AlarmSchedule) -> Unit = {}
+    onSchedule: (AlarmSchedule) -> Unit = {}, onSkip: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -71,8 +72,17 @@ internal fun AlarmCard(
     val settling = remember(alarm.id) { Animatable(0f) }
     val delete by rememberUpdatedState(onDelete)
     val editable = focused && alarm.state != AlarmState.RINGING
+    val skipped = alarm.skippedTime != null
+    val skipLabel = if (skipped) "Undo skip" else "Skip"
+    val canSkip = focused && alarm.canSkip
     val latestFocused by rememberUpdatedState(focused)
-    val latestEditable by rememberUpdatedState(editable)
+    val latestCanSkip by rememberUpdatedState(canSkip)
+    val skipAction by rememberUpdatedState<() -> Unit>({
+        focus.clearFocus()
+        finishName()
+        haptics.action()
+        onSkip()
+    })
     fun openSettings() { focus.clearFocus(); finishName(); settingsOpen = true }
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).testTag("alarm-card-${alarm.id}")
         .semantics {
@@ -80,15 +90,21 @@ internal fun AlarmCard(
             if (focused) customActions = buildList {
                 add(CustomAccessibilityAction("Delete alarm") { focus.clearFocus(); delete(); true })
                 if (editable) add(CustomAccessibilityAction("Alarm settings") { openSettings(); true })
+                if (canSkip) add(CustomAccessibilityAction(skipLabel) { skipAction(); true })
             }
         }) {
         val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val settingsSwipe = drag >= 0
-        Box(Modifier.matchParentSize().background(if (settingsSwipe) Color(0xFFBCDDFB) else Color(0xFFB3261E)).padding(24.dp),
+        val rightSwipe = drag >= 0
+        val colors = MaterialTheme.colorScheme
+        val cardColor = if (skipped) colors.background else colors.surface
+        val cardTextColor = if (skipped) colors.onSurfaceVariant else colors.onSurface
+        Box(Modifier.matchParentSize().background(if (rightSwipe) Color(0xFFBCDDFB) else Color(0xFFB3261E))
+            .padding(24.dp).clearAndSetSemantics {},
             contentAlignment = if (drag >= 0) Alignment.CenterStart else Alignment.CenterEnd) {
-            Text(if (drag >= 0) "Settings" else "Delete", color = if (settingsSwipe) Color(0xFF173650) else Color.White)
+            Text(if (rightSwipe) skipLabel else "Delete", color = if (rightSwipe) Color(0xFF173650) else Color.White)
         }
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface,
+        Surface(shape = RoundedCornerShape(24.dp), color = cardColor, contentColor = cardTextColor,
+            border = if (skipped) BorderStroke(1.dp, colors.surfaceVariant) else null,
             modifier = Modifier.fillMaxSize().graphicsLayer { translationX = if (dragging) drag else settling.value }
                 .pointerInput(alarm.id) {
                     detectHorizontalDragGestures(onDragStart = {
@@ -102,15 +118,20 @@ internal fun AlarmCard(
                     }, onDragEnd = {
                         val release = drag
                         val remove = latestFocused && release < -size.width * 0.35f
-                        val settings = latestEditable && release > size.width * 0.35f
+                        val skip = latestCanSkip && release > size.width * 0.35f
+                        val toggleSkip = skipAction
                         settleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                             settling.snapTo(release); dragging = false
                             settling.animateTo(if (remove) -size.width.toFloat() else 0f, tween(180))
                             if (remove) { haptics.confirm(); delete() }
-                            else if (settings) { haptics.action(); settingsOpen = true }
+                            else if (skip) toggleSkip()
                         }
                     }) { change, amount ->
-                        if (latestFocused) { change.consume(); drag = (drag + amount).coerceIn(-size.width.toFloat(), size.width.toFloat()) }
+                        if (latestFocused) {
+                            change.consume()
+                            val rightLimit = if (latestCanSkip) size.width.toFloat() else 0f
+                            drag = (drag + amount).coerceIn(-size.width.toFloat(), rightLimit)
+                        }
                     }
                 }) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) {
@@ -151,7 +172,7 @@ internal fun AlarmCard(
                             shape = RoundedCornerShape(14.dp))
                     } else {
                         Surface(onClick = { editingLabel = true; haptics.action() }, enabled = editable,
-                            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(14.dp), color = colors.surfaceVariant, contentColor = cardTextColor,
                             modifier = nameModifier.semantics { contentDescription = "Alarm name" }) {
                             Box(Modifier.padding(12.dp), contentAlignment = Alignment.CenterStart) {
                                 Text(label.ifBlank { "Alarm name" }, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -163,15 +184,27 @@ internal fun AlarmCard(
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Surface(onClick = { if (alarm.state == AlarmState.RINGING) onOpen() else openSettings() }, enabled = focused,
-                        color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(8.dp),
+                        color = cardColor, contentColor = cardTextColor, shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.weight(1f).testTag("schedule-${alarm.id}")) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             Text(if (alarm.state == AlarmState.RINGING) "Ringing · tap to open" else alarm.scheduleSummary(),
                                 style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text((if (alarm.isRepeating || alarm.snoozedUntil > 0) "Next: " else "") +
-                                alarm.time.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)),
+                            val dateFormat = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+                            val date = when {
+                                alarm.skippedTime != null -> "Skipped · " + alarm.skippedTime.format(dateFormat)
+                                alarm.isRepeating || alarm.snoozedUntil > 0 -> "Next: " + alarm.time.format(dateFormat)
+                                else -> alarm.time.format(dateFormat)
+                            }
+                            Text(date,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (alarm.canSkip) {
+                        TextButton(onClick = skipAction, enabled = canSkip,
+                            modifier = Modifier.testTag("skip-${alarm.id}"),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text(skipLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     IconButton(onClick = { openSettings() }, enabled = editable, modifier = Modifier.testTag("repeat-${alarm.id}")

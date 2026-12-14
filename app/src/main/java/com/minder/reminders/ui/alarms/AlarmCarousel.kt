@@ -59,10 +59,12 @@ internal fun AlarmCarousel(
     alarms: List<Alarm>, requestedAlarmId: String?, onRequestHandled: (String) -> Unit,
     onTime: (String, LocalDateTime) -> Unit, onLabel: (String, String) -> Unit,
     onDelete: (String) -> Unit, onOpen: (String) -> Unit, modifier: Modifier = Modifier,
-    onSchedule: (String, com.minder.reminders.alarm.AlarmSchedule) -> Unit = { _, _ -> }
+    onSchedule: (String, com.minder.reminders.alarm.AlarmSchedule) -> Unit = { _, _ -> },
+    onSkip: (Alarm) -> Unit = {}
 ) {
     val ordered = remember(alarms) {
-        alarms.sortedWith(compareBy<Alarm> { when (it.state) { AlarmState.MISSED -> 0; AlarmState.RINGING -> 1; AlarmState.SCHEDULED -> 2 } }.thenBy { it.time }.thenBy { it.id })
+        alarms.sortedWith(compareBy<Alarm> { when (it.state) { AlarmState.MISSED -> 0; AlarmState.RINGING -> 1; AlarmState.SCHEDULED -> 2 } }
+            .thenBy { it.skippedTime ?: it.time }.thenBy { it.id })
     }
     // Headings are separate list items. Navigation and snapping only target alarm IDs.
     val entries = remember(ordered) {
@@ -74,7 +76,7 @@ internal fun AlarmCarousel(
                     add("section-${alarm.state}" to null)
                     previous = alarm.state
                 }
-                val day = alarm.time.toLocalDate()
+                val day = (alarm.skippedTime ?: alarm.time).toLocalDate()
                 if (alarm.state == AlarmState.SCHEDULED && day != previousDay) {
                     add("day-$day" to null)
                     previousDay = day
@@ -189,6 +191,7 @@ internal fun AlarmCarousel(
                     AlarmCard(alarm, focused = active,
                         onTime = { onTime(alarm.id, it) }, onLabel = { onLabel(alarm.id, it) },
                         onDelete = { onDelete(alarm.id) }, onOpen = { onOpen(alarm.id) },
+                        onSkip = { onSkip(alarm) },
                         onSchedule = { onSchedule(alarm.id, it) })
                     if (!active && !scrolling) {
                         Box(Modifier.matchParentSize().testTag("focus-${alarm.id}").clickable {

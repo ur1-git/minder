@@ -9,5 +9,6 @@
 ## Set an alarm
 
 - Tap **+** and scroll the wheels to set the time.
-- Swipe right on the alarm to choose a date or repeat schedule, then tap **Save**.
+- Tap the alarm’s schedule to choose a date or repeat schedule, then tap **Save**.
+- Tap **Skip** or swipe right on a repeating alarm to skip its next occurrence. Use **Undo skip** or swipe right again to bring it back before its scheduled time.
 - Swipe left to delete the alarm.

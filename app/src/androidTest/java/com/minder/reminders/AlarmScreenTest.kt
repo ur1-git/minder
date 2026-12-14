@@ -3,12 +3,15 @@ package com.minder.reminders
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import com.minder.reminders.alarm.Alarm
 import com.minder.reminders.alarm.AlarmScheduler
 import com.minder.reminders.alarm.AlarmStore
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.LocalDateTime
 
 class AlarmScreenTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -66,6 +69,18 @@ class AlarmScreenTest {
         compose.waitForIdle()
         assertEquals(saved, store.get(alarm.id))
         compose.onNodeWithTag("alarm-card-${alarm.id}").assertIsSelected().assertIsDisplayed()
+    }
+
+    @Test fun skipButtonSavesTheNextDailyOccurrenceAndUndoRestoresTheOriginal() {
+        val alarm = Alarm(time = LocalDateTime.now().plusHours(1), repeatDays = DayOfWeek.entries.toSet())
+        compose.runOnIdle { store.put(alarm) }
+        val button = compose.onNodeWithTag("skip-${alarm.id}")
+        button.performClick()
+        compose.runOnIdle {
+            assertEquals(alarm.copy(time = alarm.time.plusDays(1), skippedTime = alarm.time), store.get(alarm.id))
+        }
+        button.performClick()
+        compose.runOnIdle { assertEquals(alarm, store.get(alarm.id)) }
     }
 
 }

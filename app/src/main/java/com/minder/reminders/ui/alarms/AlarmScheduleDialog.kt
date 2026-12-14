@@ -1,9 +1,9 @@
 package com.minder.reminders.ui.alarms
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -11,10 +11,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.minder.reminders.alarm.*
 import java.time.*
@@ -33,9 +34,9 @@ private val scheduleSaver = listSaver<AlarmSchedule, String>(
 
 @Composable
 internal fun AlarmScheduleDialog(alarm: Alarm, onSave: (AlarmSchedule) -> Unit, onClose: () -> Unit) {
-    val context = LocalContext.current
     var draft by rememberSaveable(alarm.id, stateSaver = scheduleSaver) { mutableStateOf(alarm.schedule()) }
     var choosingType by remember { mutableStateOf(false) }
+    var choosingDate by rememberSaveable(alarm.id) { mutableStateOf(false) }
     var month by rememberSaveable(alarm.id) { mutableIntStateOf(alarm.time.monthValue) }
     val locale = Locale.getDefault()
     AlertDialog(onDismissRequest = onClose, title = { Text("Alarm settings") },
@@ -56,11 +57,7 @@ internal fun AlarmScheduleDialog(alarm: Alarm, onSave: (AlarmSchedule) -> Unit, 
                 when (draft.type) {
                     ScheduleType.ONCE -> {
                         Text("Ring on one date.")
-                        OutlinedButton(onClick = {
-                            DatePickerDialog(context, { _, year, m, day ->
-                                draft = draft.copy(date = LocalDate.of(year, m + 1, day))
-                            }, draft.date.year, draft.date.monthValue - 1, draft.date.dayOfMonth).show()
-                        }, modifier = Modifier.testTag("choose-date")) {
+                        OutlinedButton(onClick = { choosingDate = true }, modifier = Modifier.testTag("choose-date")) {
                             Text(draft.date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)))
                         }
                     }
@@ -108,20 +105,62 @@ internal fun AlarmScheduleDialog(alarm: Alarm, onSave: (AlarmSchedule) -> Unit, 
         confirmButton = { TextButton(enabled = draft.valid, onClick = { onSave(draft); onClose() },
             modifier = Modifier.testTag("save-schedule")) { Text("Save") } },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
+    if (choosingDate) {
+        AlarmDatePicker(draft.date, onSelect = { draft = draft.copy(date = it) },
+            onClose = { choosingDate = false })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AlarmDatePicker(date: LocalDate, onSelect: (LocalDate) -> Unit, onClose: () -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange = minOf(1900, date.year)..maxOf(2100, date.year)
+    )
+    val colors = MaterialTheme.colorScheme
+    val pickerColors = DatePickerDefaults.colors(containerColor = colors.surface)
+    DatePickerDialog(onDismissRequest = onClose, colors = pickerColors,
+        confirmButton = {
+            TextButton(enabled = state.selectedDateMillis != null, onClick = {
+                state.selectedDateMillis?.let { onSelect(Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate()) }
+                onClose()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } }) {
+        DatePicker(state = state, colors = pickerColors, showModeToggle = false,
+            modifier = Modifier.verticalScroll(rememberScrollState()))
+    }
 }
 
 private fun <T> Set<T>.toggle(value: T) = if (value in this) this - value else this + value
 
 @Composable
 private fun DayGrid(days: Int, selected: Set<Int>, onSelect: (Int) -> Unit) {
-    (1..days).toList().chunked(7).forEach { week ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            repeat(7) { index ->
-                val day = week.getOrNull(index)
-                if (day == null) Spacer(Modifier.weight(1f))
-                else FilterChip(selected = day in selected, onClick = { onSelect(day) },
-                    label = { Text(day.toString(), style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f).testTag("schedule-day-$day").semantics { contentDescription = "Day $day" })
+    val gap = 4.dp
+    val minimumDayWidth = 48.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + gap) / (minimumDayWidth + gap)).toInt().coerceIn(1, 7)
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            (1..days).toList().chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { day ->
+                        val checked = day in selected
+                        Surface(selected = checked, onClick = { onSelect(day) }, shape = RoundedCornerShape(8.dp),
+                            color = if (checked) colors.primary else colors.surfaceVariant,
+                            contentColor = if (checked) colors.onPrimary else colors.onSurface,
+                            modifier = Modifier.weight(1f).testTag("schedule-day-$day")
+                                .semantics { contentDescription = "Day $day" }) {
+                            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                                Text(day.toString(), modifier = Modifier.fillMaxWidth(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }

@@ -45,9 +45,11 @@ data class Alarm(
     val snoozedUntil: Long = 0L,
     val scheduleType: ScheduleType = if (repeatDays.isEmpty()) ScheduleType.ONCE else ScheduleType.WEEKLY,
     val monthDays: Set<Int> = emptySet(),
-    val yearDays: Set<MonthDay> = emptySet()
+    val yearDays: Set<MonthDay> = emptySet(),
+    val skippedTime: LocalDateTime? = null
 ) {
     val isRepeating get() = scheduleType != ScheduleType.ONCE
+    val canSkip get() = isRepeating && state == AlarmState.SCHEDULED && snoozedUntil == 0L
     fun schedule() = AlarmSchedule(scheduleType, time.toLocalDate(), repeatDays, monthDays, yearDays)
     fun triggerAt(zone: ZoneId = ZoneId.systemDefault()): Long =
         if (snoozedUntil > 0) snoozedUntil else time.atZone(zone).toInstant().toEpochMilli()
@@ -68,7 +70,7 @@ object AlarmPolicy {
         require(schedule.valid) { "Choose at least one date" }
         val updated = alarm.copy(scheduleType = schedule.type, repeatDays = schedule.weekDays,
             monthDays = schedule.monthDays, yearDays = schedule.yearDays, snoozedUntil = 0,
-            time = schedule.date.atTime(alarm.repeatTime), startedAt = 0)
+            time = schedule.date.atTime(alarm.repeatTime), startedAt = 0, skippedTime = null)
         return if (updated.isRepeating) nextRepeat(updated, now)!!
         else updated.copy(state = if (isFuture(updated.time, now)) AlarmState.SCHEDULED else AlarmState.MISSED)
     }
@@ -84,7 +86,19 @@ object AlarmPolicy {
         val next = generateSequence(today) { it.plusDays(1) }.takeWhile { it <= today.plusYears(8) }
             .filter { schedule.matches(it) }.map { it.atTime(alarm.repeatTime) }
             .first { isFuture(it, now, zone) }
-        return alarm.copy(time = next, state = AlarmState.SCHEDULED, startedAt = 0, snoozedUntil = 0)
+        return alarm.copy(time = next, state = AlarmState.SCHEDULED, startedAt = 0,
+            snoozedUntil = 0, skippedTime = null)
+    }
+
+    fun skipNext(alarm: Alarm, now: Long): Alarm? {
+        if (!alarm.canSkip || alarm.skippedTime != null || alarm.triggerAt() <= now) return null
+        return nextRepeat(alarm, alarm.triggerAt())?.copy(skippedTime = alarm.time)
+    }
+
+    fun undoSkip(alarm: Alarm, now: Long): Alarm? {
+        val skipped = alarm.skippedTime ?: return null
+        if (!alarm.canSkip || !isFuture(skipped, now)) return null
+        return alarm.copy(time = skipped, skippedTime = null)
     }
 
     fun missed(alarm: Alarm, now: Long): Alarm =
@@ -98,6 +112,7 @@ object AlarmPolicy {
         afterBoot && (alarm.state == AlarmState.RINGING || alarm.triggerAt() <= now) -> missed(alarm, now)
         alarm.state == AlarmState.RINGING && now >= alarm.startedAt + RING_DURATION -> missed(alarm, now)
         alarm.state == AlarmState.SCHEDULED && now - alarm.triggerAt() >= RING_DURATION -> missed(alarm, now)
+        alarm.skippedTime?.let { !isFuture(it, now) } == true -> alarm.copy(skippedTime = null)
         else -> alarm
     }
 }

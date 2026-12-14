@@ -24,7 +24,8 @@ class AlarmStore(context: Context) {
                 ScheduleType.valueOf(item.optString("scheduleType",
                     if (item.optString("repeatDays", "").isBlank()) "ONCE" else "WEEKLY")),
                 item.optString("monthDays", "").split(",").filter { it.isNotBlank() }.map { it.toInt() }.toSet(),
-                item.optString("yearDays", "").split(",").filter { it.isNotBlank() }.map { java.time.MonthDay.parse(it) }.toSet())
+                item.optString("yearDays", "").split(",").filter { it.isNotBlank() }.map { java.time.MonthDay.parse(it) }.toSet(),
+                item.optString("skippedTime", "").takeIf { it.isNotBlank() }?.let(LocalDateTime::parse))
         }.sortedBy { it.time }
     }
 
@@ -46,7 +47,8 @@ class AlarmStore(context: Context) {
                 .put("repeatTime", alarm.repeatTime.toString()).put("snoozedUntil", alarm.snoozedUntil)
                 .put("scheduleType", alarm.scheduleType.name)
                 .put("monthDays", alarm.monthDays.sorted().joinToString(","))
-                .put("yearDays", alarm.yearDays.sorted().joinToString(",")))
+                .put("yearDays", alarm.yearDays.sorted().joinToString(","))
+                .put("skippedTime", alarm.skippedTime?.toString()))
         }
         // Commit before handing work to Android, including during a boot broadcast.
         check(preferences.edit().putString("items", data.toString()).commit()) { "Could not save alarms" }

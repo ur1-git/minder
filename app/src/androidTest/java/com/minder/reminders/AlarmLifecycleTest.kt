@@ -40,6 +40,15 @@ class AlarmLifecycleTest {
         assertEquals(alarm.time.plusMinutes(5), store.get(alarm.id)?.time)
     }
 
+    @Test fun skippedOccurrenceSurvivesStorageAndItsOldBroadcastDoesNotRing() {
+        val alarm = Alarm(time = LocalDateTime.now().plusMinutes(10),
+            repeatDays = java.time.DayOfWeek.entries.toSet())
+        val skipped = save(AlarmPolicy.skipNext(alarm, alarm.triggerAt() - 1)!!)
+        AlarmReceiver().onReceive(context, Intent().setAction(AlarmScheduler.FIRE)
+            .putExtra("id", alarm.id).putExtra("trigger", alarm.triggerAt()))
+        assertEquals(skipped, AlarmStore(context).get(alarm.id))
+    }
+
     @Test fun dismissRemovesOnlyItsOwnAlarm() {
         val first = save(Alarm(time = LocalDateTime.now().plusMinutes(10)))
         val second = save(Alarm(time = LocalDateTime.now().plusMinutes(20)))

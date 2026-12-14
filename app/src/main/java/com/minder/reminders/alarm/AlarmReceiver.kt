@@ -22,7 +22,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (now - alarm.triggerAt() >= AlarmPolicy.RING_DURATION) {
                     scheduler.finishOccurrence(alarm, now); return
                 }
-                val ringing = alarm.copy(state = AlarmState.RINGING, startedAt = now)
+                val ringing = alarm.copy(state = AlarmState.RINGING, startedAt = now, skippedTime = null)
                 store.put(ringing)
                 scheduler.expire(ringing)
                 ContextCompat.startForegroundService(context, Intent(context, AlarmService::class.java))

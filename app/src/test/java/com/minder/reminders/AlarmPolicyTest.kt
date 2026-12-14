@@ -9,6 +9,37 @@ import java.time.ZoneId
 class AlarmPolicyTest {
     private val time = LocalDateTime.of(2026, 10, 20, 9, 30)
 
+    @Test fun skipSchedulesOnlyTheFollowingOccurrenceAndCanBeUndoneBeforeTheDeadline() {
+        val alarm = Alarm(time = time, repeatDays = java.time.DayOfWeek.entries.toSet())
+        val due = alarm.triggerAt()
+        val skipped = AlarmPolicy.skipNext(alarm, due - 1)!!
+        assertEquals(time.plusDays(1), skipped.time)
+        assertEquals(time, skipped.skippedTime)
+        assertEquals(alarm, AlarmPolicy.undoSkip(skipped, due - 1))
+        assertNull(AlarmPolicy.skipNext(skipped, due - 1))
+        assertNull(AlarmPolicy.undoSkip(skipped, due))
+        assertEquals(skipped, AlarmPolicy.restore(skipped, due - 1, afterBoot = true))
+        assertEquals(skipped.copy(skippedTime = null), AlarmPolicy.restore(skipped, due, afterBoot = true))
+    }
+
+    @Test fun skipUsesTheNextSelectedDateForSparseSchedules() {
+        val monthly = Alarm(time = time, scheduleType = ScheduleType.MONTHLY, monthDays = setOf(20))
+        val yearly = Alarm(time = time, scheduleType = ScheduleType.YEARLY,
+            yearDays = setOf(java.time.MonthDay.from(time)))
+        assertEquals(time.plusMonths(1), AlarmPolicy.skipNext(monthly, monthly.triggerAt() - 1)?.time)
+        assertEquals(time.plusYears(1), AlarmPolicy.skipNext(yearly, yearly.triggerAt() - 1)?.time)
+    }
+
+    @Test fun skipIsUnavailableForOnceAndOccurrencesThatHaveAlreadyStarted() {
+        val once = Alarm(time = time)
+        val recurring = Alarm(time = time, repeatDays = setOf(time.dayOfWeek))
+        val due = recurring.triggerAt()
+        assertNull(AlarmPolicy.skipNext(once, due - 1))
+        assertNull(AlarmPolicy.skipNext(recurring, due))
+        assertNull(AlarmPolicy.skipNext(recurring.copy(state = AlarmState.RINGING), due - 1))
+        assertNull(AlarmPolicy.skipNext(AlarmPolicy.snoozed(recurring, 5, due), due))
+    }
+
     @Test fun futureAlarmSurvivesRestore() {
         val alarm = Alarm(time = time)
         assertEquals(alarm, AlarmPolicy.restore(alarm, alarm.triggerAt() - 1))

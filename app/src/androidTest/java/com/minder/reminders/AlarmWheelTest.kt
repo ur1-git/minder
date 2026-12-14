@@ -3,9 +3,13 @@ package com.minder.reminders
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.minder.reminders.alarm.Alarm
+import com.minder.reminders.alarm.AlarmPolicy
 import com.minder.reminders.ui.theme.MinderTheme
 import com.minder.reminders.ui.alarms.AlarmCard
 import com.minder.reminders.ui.alarms.NumberWheel
@@ -178,7 +182,14 @@ class AlarmWheelTest {
         compose.onNodeWithTag("schedule-type").performClick()
         compose.onNodeWithTag("type-YEARLY").performClick()
         compose.onNodeWithTag("year-month-2").performScrollTo().performClick()
-        compose.onNodeWithTag("schedule-day-29").performScrollTo().performClick()
+        compose.onNodeWithTag("schedule-day-29").performScrollTo()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("29", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(1, layout.lineCount)
+        assertEquals("Day text was clipped inside ${layout.size}", false, layout.didOverflowWidth)
+        compose.onNodeWithTag("schedule-day-29").performClick()
         compose.onNodeWithTag("year-month-12").performScrollTo().performClick()
         compose.onNodeWithTag("schedule-day-25").performScrollTo().performClick()
         compose.onNodeWithTag("save-schedule").performClick()
@@ -192,19 +203,46 @@ class AlarmWheelTest {
         compose.runOnIdle { assertEquals(null, selection) }
     }
 
-    @Test fun rightSwipeOpensSettingsWithoutDeleting() {
+    @Test fun rightSwipeSkipsRepeatingAlarmAndButtonUndoesSkip() {
         var deleted = false
+        val original = Alarm(id = "right", repeatDays = java.time.DayOfWeek.entries.toSet())
         compose.setContent {
+            var alarm by remember { mutableStateOf(original) }
             MinderTheme {
-                AlarmCard(com.minder.reminders.alarm.Alarm(id = "right"), onTime = {}, onLabel = {},
-                    onDelete = { deleted = true }, onOpen = {})
+                AlarmCard(alarm, onTime = {}, onLabel = {}, onDelete = { deleted = true }, onOpen = {},
+                    onSkip = {
+                        val now = original.triggerAt() - 1
+                        alarm = AlarmPolicy.skipNext(alarm, now) ?: AlarmPolicy.undoSkip(alarm, now)!!
+                    })
             }
         }
         compose.onNodeWithTag("alarm-card-right").performTouchInput {
             swipe(Offset(width * .15f, 20f), Offset(width * .85f, 20f), 500)
         }
-        compose.onNodeWithText("Alarm settings").assertIsDisplayed()
+        compose.onNodeWithText("Alarm settings").assertDoesNotExist()
+        compose.onNodeWithText("Skipped", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("skip-right").assertTextEquals("Undo skip")
+        compose.onNodeWithTag("skip-right").performClick()
+        compose.onNodeWithText("Skipped", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("skip-right").assertTextEquals("Skip")
         compose.runOnIdle { assertEquals(false, deleted) }
+    }
+
+    @Test fun rightSwipeDoesNothingForOnceButScheduleStillOpens() {
+        compose.setContent {
+            MinderTheme {
+                AlarmCard(Alarm(id = "once"), onTime = {}, onLabel = {}, onDelete = {}, onOpen = {},
+                    onSkip = { error("A one-time alarm cannot be skipped") })
+            }
+        }
+        compose.onNodeWithTag("alarm-card-once").performTouchInput {
+            swipe(Offset(width * .15f, 20f), Offset(width * .85f, 20f), 500)
+        }
+        compose.onNodeWithTag("skip-once").assertDoesNotExist()
+        compose.onNodeWithText("Alarm settings").assertDoesNotExist()
+        compose.onNodeWithTag("schedule-once").performClick()
+        compose.onNodeWithTag("choose-date").performClick()
+        compose.onNodeWithText("OK").assertIsDisplayed()
     }
 
     @Test fun swipeDeleteMovesCardAwayAndCommitsDeletion() {

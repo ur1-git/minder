@@ -53,6 +53,19 @@ internal class AlarmEditor(private val context: Context) {
         reload()
     }
 
+    fun toggleSkip(shown: Alarm) {
+        val alarm = store.get(shown.id) ?: return
+        if (alarm.triggerAt() != shown.triggerAt() || alarm.skippedTime != shown.skippedTime) return
+        val now = System.currentTimeMillis()
+        val updated = if (shown.skippedTime == null) AlarmPolicy.skipNext(alarm, now)
+            else AlarmPolicy.undoSkip(alarm, now)
+        if (updated == null) return
+        store.put(updated)
+        scheduler.cancel(alarm)
+        schedule(updated)
+        reload()
+    }
+
     fun rename(id: String, label: String) {
         val alarm = store.get(id) ?: return
         if (alarm.state == AlarmState.RINGING) return

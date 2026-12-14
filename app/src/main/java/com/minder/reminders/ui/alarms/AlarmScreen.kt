@@ -29,8 +29,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.minder.reminders.alarm.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import java.time.ZoneId
 
 @Composable
 internal fun AlarmScreen() {
@@ -74,6 +76,18 @@ internal fun AlarmScreen() {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(editor.message) {
         editor.message?.let { snackbar.showSnackbar(it); editor.message = null }
+    }
+    val zone = ZoneId.systemDefault()
+    val nextSkipExpiry = alarms.mapNotNull { it.skippedTime?.atZone(zone)?.toInstant()?.toEpochMilli() }.minOrNull()
+    LaunchedEffect(nextSkipExpiry) {
+        if (nextSkipExpiry != null) {
+            var remaining = nextSkipExpiry - System.currentTimeMillis()
+            while (remaining > 0) {
+                delay(remaining)
+                remaining = nextSkipExpiry - System.currentTimeMillis()
+            }
+            editor.restore()
+        }
     }
 
     Scaffold(
@@ -132,6 +146,7 @@ internal fun AlarmScreen() {
                         alarms = alarms, requestedAlarmId = requestedAlarmId,
                         onRequestHandled = { if (requestedAlarmId == it) requestedAlarmId = null },
                         onSchedule = editor::updateSchedule, onTime = editor::updateTime, onLabel = editor::rename,
+                        onSkip = editor::toggleSkip,
                         onDelete = { id ->
                             focus.clearFocus()
                             editor.delete(id)?.let { deleted ->
